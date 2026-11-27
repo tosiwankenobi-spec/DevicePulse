@@ -7,7 +7,7 @@ This file is a memory aid for interacting with the user's RevenueCat account via
 - play_app_id: appdaccc8e232
 - entitlement_lookup_key: pro
 - offering_lookup_key: default
-- Packages (package -> product_id, current price):
+- Packages (package -> product_id, price at Aug 17 setup — SUPERSEDED, see below):
   - $rc_monthly -> prod0fdaac9c03  ($9.99 / P1M, trial: none)
   - $rc_annual  -> prod86399064b4  ($79.99 / P1Y, trial: P1W / 7-day free trial)
 - Dashboard: https://app.revenuecat.com/projects/proj6d262295
@@ -38,6 +38,11 @@ All steps are also in the FAQ section of the payments panel.
 ## Implementation notes (this app)
 - SDK init at module scope in app/_layout.tsx (initializeRevenueCat) wrapped in try/catch.
 - Wrapped app in QueryClientProvider + SubscriptionProvider (src/lib/revenuecat.tsx).
-- Purchases.logIn(user.user_id) / logOut() bound to Emergent Google Auth in src/AuthContext.tsx.
+- Purchases.logIn(user.user_id) / logOut() bound to sign-in in src/lib/revenuecat.tsx (serialized identity queue) — NOT in src/AuthContext.tsx.
 - Paywall (app/paywall.tsx) uses useSubscription(): real packages, no hardcoded prices, confirm modal, Restore button, unavailable + isSubscribed states.
-- Pro gating is CLIENT-SIDE ONLY via customerInfo.entitlements.active["pro"]; no backend is_pro fields or webhooks.
+- Pro gating is SERVER-VERIFIED: backend verified_pro() queries the RevenueCat subscriber API directly (store must be play_store, unexpired, non-sandbox unless REVENUECAT_ALLOW_SANDBOX=true); the client-supplied is_pro flag is ignored. There is NO RevenueCat webhook receiver by design — do not add one.
+
+## Pricing — superseded (Nov 21, 2026 audit fix)
+- The $9.99/mo / $79.99/yr prices and 7-day trial above are from the Aug 17 setup and are no longer current.
+- PRO-SETUP.md proposes CA$3.99/month and CA$29.99/year with no trial — NOT approved by the owner. Do not change pricing code/config on the strength of that proposal.
+- iOS bundle id in the identifiers above (com.emergent.verolanepulse.e73nen) is the old Emergent id; the app's real package is ca.verolane.devicepulse (Android-only launch; server accepts Play Store purchases only).

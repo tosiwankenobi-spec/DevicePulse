@@ -107,7 +107,7 @@ This creates the signed AAB through your Expo account. The Android export checke
 
 ## Verification performed here
 
-- 17 isolated subscription/Pro tests passed with mocked RevenueCat and MongoDB; these are not real purchases.
+- 18 isolated subscription/Pro tests passed with mocked RevenueCat and MongoDB; these are not real purchases.
 - Android source type check passed; Expo doctor passed 18/18; Android JavaScript export succeeded.
 - Real-reading smoke checks still show unavailable before readings, actual submitted values afterward and retired simulated endpoints returning 410.
 - **Not verified:** Play/RevenueCat account configuration, real payment, hosted deployment, native screen rendering, live Coach provider or signed AAB. Older service tests describe retired simulated features and are not a current release acceptance suite.

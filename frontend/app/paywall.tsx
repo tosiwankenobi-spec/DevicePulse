@@ -23,7 +23,7 @@ export default function Paywall() {
   const trialLabel = (p: any): string | null => {
     const intro = p?.product?.introPrice;
     if (!intro) return null;
-    const isFree = intro.price === 0 || intro.priceString === '$0.00';
+    const isFree = intro.price === 0;
     if (!isFree) return null;
     const n = intro.periodNumberOfUnits ?? 7;
     const unit = (intro.periodUnit ?? 'DAY').toString().toLowerCase().replace(/s$/, '');

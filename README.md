@@ -7,7 +7,7 @@ DevicePulse by Verolane Digital Solutions is an Expo/React Native device-health 
 - Android package: `ca.verolane.devicepulse`
 - iOS bundle identifier: `ca.verolane.devicepulse`
 - Expo slug and URL scheme: `devicepulse`
-- Current release: `1.0.1` (`versionCode`/`buildNumber` 4)
+- Current release: `1.0.4` (Android `versionCode` 7, iOS `buildNumber` 6)
 
 ## Local verification
 

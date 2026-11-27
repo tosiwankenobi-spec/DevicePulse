@@ -28,4 +28,4 @@ Every number the app shows now comes from the phone. Anything Android doesn't ex
 1. Deploy backend to Render first (same env vars).
 2. `cd frontend && eas build --platform android --profile production` (versionCode auto-increments).
 3. Old database rows: existing `pulse_daily`/`cleanup_reports` docs were made from fake numbers; delete them (`db.pulse_daily.deleteMany({})`, regenerate reports) before release.
-4. Paywall still advertises the duplicate finder / large-file list — those screens are Android guides now, so update the Pro perks text before submitting.
+4. Paywall is honest now: its feature list is built only from the Pro tools and guided routines in src/pro-content.ts (Coach, cleanup journal, shareable report, family dashboard, 3 routines) — no duplicate-finder or large-file promises. No paywall text change needed before submitting.

@@ -1,7 +1,7 @@
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
-import { LogBox, StatusBar, Platform, View, Text, StyleSheet, Pressable, Modal } from "react-native";
+import { StatusBar, Platform, View, Text, StyleSheet, Pressable, Modal } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -12,8 +12,6 @@ import { AuthProvider } from "@/src/AuthContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/src/lib/revenuecat";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-
-LogBox.ignoreAllLogs(true)
 
 SplashScreen.preventAutoHideAsync();
 

@@ -177,3 +177,56 @@ test_plan:
 agent_communication:
     -agent: "main"
     -message: "Added 4 new in-app features. BACKEND (self-verified via curl, all 200): (1) GET /api/pulse/today + POST /api/pulse/check - daily health score check + daily streak (pulse_checks collection). (2) GET /api/nudges - contextual smart nudges (reclaim/forecast/stale) based on cleanup history & storage. (3) POST /api/family/member/{id}/optimize - simulated remote optimize, bumps member health_score to 90-98 + last_optimized; GET/POST /family now include health_score+last_optimized. (4) GET /api/device/duplicates now returns photos[] with per-photo quality + best_index for AI best-shot pick. FRONTEND: Home has Daily Pulse card (tap to check, shows score+streak) and Smart Nudges list; Family screen shows per-member health score + 'Optimize remotely' button (Pro-gated on native, open on web); Duplicates shows AI best-shot badges. Please test backend endpoints (auth required, IDOR-safe) AND frontend flows. For frontend, seed a Mongo session token and set it in localStorage key used by authStorage, then navigate to Home/Family/Duplicates. Note: shareable cleanup report already existed in results.tsx (not part of this round)."
+
+#====================================================================================================
+# Update — 2026-11-21 audit-fix run (branch fix/devicepulse-audit)
+#====================================================================================================
+# The entries above predate the real-readings redesign: they describe retired
+# endpoints (/api/pulse/today, /api/pulse/check, /api/family/member/{id}/optimize,
+# simulated duplicate groups) that now return 410. The live contract is in
+# backend/tests/ (isolated suite, mocked MongoDB + RevenueCat) and CHANGES.md.
+#
+# What changed in this run (all on branch fix/devicepulse-audit, HEAD 384c066):
+# - ADDED backend/tests/test_verified_pro.py (18 tests): server-side Pro
+#   verification against the mocked RevenueCat subscriber API (play_store
+#   only, expiry/grace handling, sandbox gate, 502/503 paths, persistence).
+# - ADDED backend/tests/test_real_readings.py (63 tests): POST /device/readings
+#   validation, storage scoring, pulse caching, widget snapshot, forecast
+#   slope, health trend, nudges from measured cache only, clean with no
+#   invented scores.
+# - REWROTE backend/tests/test_release_smoke.py, test_autoclean_scheduling.py,
+#   test_auth_and_scoping.py, test_pulse.py, test_widget.py, test_nudges.py,
+#   test_predictive_storage.py, test_coach.py, test_coach_insights.py,
+#   test_cleanup_report.py, test_family_dashboard.py, test_push_notifications.py
+#   to the current contract (Pro-gated via RevenueCat, no client-supplied
+#   Pro flag, mocked push/LLM providers).
+# - REWROTE test_duplicate_photo_ai.py, test_large_file_cleanup.py,
+#   test_memory_boost.py, test_battery_optimizer.py, test_security_signals.py
+#   as small 410-contract tests (401 without token, 410 with token).
+# - DELETED backend/tests/test_features_iter7.py (tested endpoints that do
+#   not exist) and backend/tests/backend_test.legacy.bak (dead backup).
+# - FRONTEND: removed LogBox.ignoreAllLogs(true) from app/_layout.tsx (and
+#   the now-unused LogBox import); paywall trial label now uses the numeric
+#   price only (no US-formatted '$0.00' string check).
+# - DOCS: README release 1.0.1/code 4 -> 1.0.4 (Android versionCode 7, iOS
+#   buildNumber 6, per app.json); backend root()/healthz() version -> 1.0.4;
+#   CHANGES.md stale paywall note corrected (paywall builds its list only
+#   from the honest Pro tools/routines in src/pro-content.ts); PRO-SETUP.md
+#   17 -> 18 isolated Pro tests; memory/revenuecat.md implementation notes
+#   corrected (binding lives in src/lib/revenuecat.tsx, gating is
+#   server-verified, no webhook receiver by design; Aug 17 prices marked
+#   superseded, CA$3.99/mo + CA$29.99/yr proposal NOT approved).
+# - NOT changed, by design: no RevenueCat webhook receiver (subscription
+#   checks query the subscriber API directly); iOS purchases still cannot
+#   unlock Pro (Android-only launch); Pro pricing untouched; no fake
+#   pulse_daily/cleanup_reports rows deleted (deploy step for the owner).
+#
+# Verification (2026-11-21, isolated suite, this VM):
+# - Full backend suite: 322 passed in 4.79s
+#   (.venv/bin/python -m pytest -q -p no:cacheprovider; xdist -n 2 loadscope
+#   per pytest.ini).
+# - Frontend: npm run check (typecheck + lint + doctor) and Android bundle
+#   export (npx expo export --platform android) — results recorded in the
+#   final report to the parent agent.
+# - NOT verified on a real phone; no real purchase tested (no paying
+#   subscribers); Google Play submission / retest not started (owner's call).

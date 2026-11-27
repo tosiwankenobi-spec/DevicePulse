@@ -1,174 +1,92 @@
-"""DevicePulse backend — Smart Nudges tests.
+"""DevicePulse backend — Smart Nudges tests (isolated).
 
-Covers:
-  * GET /nudges/active and POST /nudges/{type}/dismiss require auth (401)
-  * At most one nudge is ever returned, picked by priority
-  * storage_reclaim fires when the deterministic reclaimable-junk estimate
-    crosses the threshold (a fresh/inactive user, or one who cleaned up long
-    enough ago); a recent cleanup suppresses it
-  * security is an always-available fallback under the app's fixed simulated
-    baseline (security_status always contains "issue"), so it surfaces once
-    storage_reclaim doesn't qualify
-  * Dismissing a nudge type suppresses it (falls through to the next
-    candidate, or to null if nothing else qualifies) without touching other
-    still-valid candidates — this is the "not spam" mechanism
-  * Dismissing an unknown nudge type is rejected (400)
-  * Per-user isolation: one user's dismissal doesn't affect another user's
+Current contract: at most one nudge is ever returned, picked by priority
+(forecast > reclaim > security). Reclaimable space is the phone's measured
+cache only — a fresh user with no reading gets no nudge, and there is no
+security fallback: the app cannot measure security state, so the security
+candidate never fires.
 """
-import os
-import uuid
+
 from datetime import datetime, timedelta, timezone
 
-import pytest
-import requests
-from pymongo import MongoClient
-
-BASE_URL = os.environ.get("BACKEND_TEST_URL", "http://localhost:8001").rstrip("/")
-API = f"{BASE_URL}/api"
-
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-
-_mongo = MongoClient(MONGO_URL)
-_db = _mongo[DB_NAME]
+TOTAL_MB = 128000.0
 
 
-def _seed_user_and_session(prefix="NUDGE_", sid=None):
-    user_id = f"{prefix}user_{uuid.uuid4().hex[:12]}"
-    email = f"{prefix}{uuid.uuid4().hex[:6]}@example.com"
-    token = f"{prefix}tok_{uuid.uuid4().hex}"
-    sid = sid or uuid.uuid4().hex[:12]
-    _db.users.insert_one({
-        "user_id": user_id,
-        "email": email,
-        "name": f"Test {prefix}",
-        "picture": None,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    })
-    _db.user_sessions.insert_one({
-        "session_token": token,
-        "sid": sid,
-        "user_id": user_id,
-        "created_at": datetime.now(timezone.utc),
-        "expires_at": datetime.now(timezone.utc) + timedelta(days=7),
-    })
-    return user_id, email, token, sid
+def _reading(iso, user, cache_mb, free_mb=31744.0):
+    return iso.client.post("/api/device/readings", headers=user["headers"],
+                           json={"storage_total_mb": TOTAL_MB,
+                                 "storage_free_mb": free_mb,
+                                 "cache_mb": cache_mb, "battery_pct": 81})
 
 
-def _cleanup_user(user_id, token):
-    _db.user_sessions.delete_many({"session_token": token})
-    _db.users.delete_many({"user_id": user_id})
-    _db.cleanups.delete_many({"device_id": user_id})
-    _db.nudge_dismissals.delete_many({"user_id": user_id})
+def test_nudges_require_auth(iso):
+    assert iso.client.get("/api/nudges/active").status_code == 401
+    assert iso.client.post("/api/nudges/storage_reclaim/dismiss").status_code == 401
 
 
-@pytest.fixture()
-def client():
-    s = requests.Session()
-    s.headers.update({"Content-Type": "application/json"})
-    return s
+def test_fresh_user_gets_no_nudge(iso):
+    user = iso.seed_user()
+    r = iso.client.get("/api/nudges/active", headers=user["headers"])
+    assert r.status_code == 200, r.text
+    assert r.json() is None
 
 
-@pytest.fixture()
-def seeded_user():
-    uid, email, tok, sid = _seed_user_and_session()
-    yield {"user_id": uid, "email": email, "token": tok, "sid": sid}
-    _cleanup_user(uid, tok)
+def test_measured_cache_triggers_reclaim(iso):
+    user = iso.seed_user()
+    _reading(iso, user, cache_mb=2000.0)
+    body = iso.client.get("/api/nudges/active", headers=user["headers"]).json()
+    assert body is not None
+    assert body["type"] == "storage_reclaim"
+    assert "2.0 GB" in body["message"]
+    assert body["cta_route"] == "/smart-scan"
 
 
-def _auth(token):
-    return {"Authorization": f"Bearer {token}"}
+def test_small_cache_triggers_nothing_not_a_security_fallback(iso):
+    user = iso.seed_user()
+    _reading(iso, user, cache_mb=100.0)
+    r = iso.client.get("/api/nudges/active", headers=user["headers"])
+    assert r.status_code == 200, r.text
+    assert r.json() is None  # no invented security issue as a fallback
 
 
-def _insert_cleanup(user_id, hours_ago):
-    completed_at = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
-    _db.cleanups.insert_one({
-        "id": str(uuid.uuid4()),
-        "device_id": user_id,
-        "categories": ["junk"],
-        "reclaimed_mb": 300.0,
-        "completed_at": completed_at,
-    })
+def test_dismiss_unknown_type_rejected(iso):
+    user = iso.seed_user()
+    r = iso.client.post("/api/nudges/not_a_real_type/dismiss",
+                        headers=user["headers"])
+    assert r.status_code == 400
 
 
-# ---------------- Auth gating ----------------
-class TestNudgesRequireAuth:
-    def test_get_active_requires_auth(self, client):
-        r = client.get(f"{API}/nudges/active")
-        assert r.status_code == 401
-
-    def test_dismiss_requires_auth(self, client):
-        r = client.post(f"{API}/nudges/storage_reclaim/dismiss")
-        assert r.status_code == 401
-
-
-# ---------------- Candidate selection ----------------
-class TestActiveNudgeSelection:
-    def test_fresh_user_gets_storage_reclaim(self, client, seeded_user):
-        # Never cleaned up -> reclaimable estimate defaults to 1850MB (>=1500
-        # threshold), and storage_reclaim outranks the always-true security
-        # fallback.
-        r = client.get(f"{API}/nudges/active", headers=_auth(seeded_user["token"]))
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body is not None
-        assert body["type"] == "storage_reclaim"
-        assert "1.8 GB" in body["message"]
-        assert body["cta_route"] == "/smart-scan"
-
-    def test_recent_cleanup_falls_through_to_security(self, client, seeded_user):
-        _insert_cleanup(seeded_user["user_id"], hours_ago=1)
-        r = client.get(f"{API}/nudges/active", headers=_auth(seeded_user["token"]))
-        body = r.json()
-        assert body is not None
-        assert body["type"] == "security"
-        assert body["cta_route"] == "/insights"
-
-    def test_old_enough_cleanup_still_triggers_reclaim(self, client, seeded_user):
-        # 50h since last cleanup -> 50*35 = 1750MB, still over threshold.
-        _insert_cleanup(seeded_user["user_id"], hours_ago=50)
-        r = client.get(f"{API}/nudges/active", headers=_auth(seeded_user["token"]))
-        body = r.json()
-        assert body["type"] == "storage_reclaim"
+def test_dismissing_the_only_candidate_returns_null(iso):
+    user = iso.seed_user()
+    h = user["headers"]
+    _reading(iso, user, cache_mb=2000.0)
+    r = iso.client.post("/api/nudges/storage_reclaim/dismiss", headers=h)
+    assert r.status_code == 200
+    assert r.json() == {"dismissed": True, "type": "storage_reclaim"}
+    assert iso.client.get("/api/nudges/active", headers=h).json() is None
 
 
-# ---------------- Dismiss suppresses without spamming other candidates ----------------
-class TestDismiss:
-    def test_dismiss_unknown_type_rejected(self, client, seeded_user):
-        r = client.post(f"{API}/nudges/not_a_real_type/dismiss", headers=_auth(seeded_user["token"]))
-        assert r.status_code == 400
-
-    def test_dismiss_falls_through_to_next_candidate(self, client, seeded_user):
-        # Fresh user -> storage_reclaim would normally win.
-        r = client.post(f"{API}/nudges/storage_reclaim/dismiss", headers=_auth(seeded_user["token"]))
-        assert r.status_code == 200
-        assert r.json() == {"dismissed": True, "type": "storage_reclaim"}
-
-        r2 = client.get(f"{API}/nudges/active", headers=_auth(seeded_user["token"]))
-        body = r2.json()
-        assert body is not None
-        assert body["type"] == "security"  # still qualifies, and wasn't dismissed
-
-    def test_dismissing_all_candidates_returns_null(self, client, seeded_user):
-        h = _auth(seeded_user["token"])
-        client.post(f"{API}/nudges/storage_reclaim/dismiss", headers=h)
-        client.post(f"{API}/nudges/security/dismiss", headers=h)
-        r = client.get(f"{API}/nudges/active", headers=h)
-        assert r.status_code == 200
-        assert r.json() is None
+def test_dismissal_cooldown_expires_after_24h(iso):
+    user = iso.seed_user()
+    h = user["headers"]
+    _reading(iso, user, cache_mb=2000.0)
+    iso.client.post("/api/nudges/storage_reclaim/dismiss", headers=h)
+    assert iso.client.get("/api/nudges/active", headers=h).json() is None
+    # Backdate the dismissal past the 24h cooldown: the nudge returns.
+    old = datetime.now(timezone.utc) - timedelta(hours=25)
+    iso.update_one("nudge_dismissals", {"user_id": user["user_id"]},
+                   {"$set": {"dismissed_at": old}})
+    body = iso.client.get("/api/nudges/active", headers=h).json()
+    assert body is not None and body["type"] == "storage_reclaim"
 
 
-# ---------------- Per-user isolation ----------------
-class TestNudgeScoping:
-    def test_dismissal_is_per_user(self, client):
-        uid_a, _, tok_a, _ = _seed_user_and_session(prefix="NUDGEA_")
-        uid_b, _, tok_b, _ = _seed_user_and_session(prefix="NUDGEB_")
-        try:
-            client.post(f"{API}/nudges/storage_reclaim/dismiss", headers=_auth(tok_a))
-            body_a = client.get(f"{API}/nudges/active", headers=_auth(tok_a)).json()
-            body_b = client.get(f"{API}/nudges/active", headers=_auth(tok_b)).json()
-            assert body_a["type"] == "security"       # dismissed storage_reclaim for A
-            assert body_b["type"] == "storage_reclaim"  # untouched for B
-        finally:
-            _cleanup_user(uid_a, tok_a)
-            _cleanup_user(uid_b, tok_b)
+def test_dismissal_is_per_user(iso):
+    uid_a = iso.seed_user(prefix="NA_")
+    uid_b = iso.seed_user(prefix="NB_")
+    _reading(iso, uid_a, cache_mb=2000.0)
+    _reading(iso, uid_b, cache_mb=2000.0)
+    iso.client.post("/api/nudges/storage_reclaim/dismiss", headers=uid_a["headers"])
+    assert iso.client.get("/api/nudges/active",
+                          headers=uid_a["headers"]).json() is None
+    body_b = iso.client.get("/api/nudges/active", headers=uid_b["headers"]).json()
+    assert body_b is not None and body_b["type"] == "storage_reclaim"

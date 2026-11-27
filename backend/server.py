@@ -544,7 +544,7 @@ def _allow_ai_call(client_key: str) -> bool:
 # ==================== Routes ====================
 @api_router.get("/")
 async def root():
-    return {"app": "DevicePulse", "version": "1.0.1"}
+    return {"app": "DevicePulse", "version": "1.0.4"}
 
 
 @api_router.get("/healthz")
@@ -555,7 +555,7 @@ async def healthz():
     except Exception as exc:
         logging.error("Database readiness check failed: %s", exc)
         raise HTTPException(status_code=503, detail="Database unavailable")
-    return {"status": "ok", "app": "DevicePulse", "version": "1.0.1"}
+    return {"status": "ok", "app": "DevicePulse", "version": "1.0.4"}
 
 # ---------- Auth ----------
 @api_router.post("/auth/session")
