@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,8 +17,32 @@ const PERKS = [
 
 export default function Login() {
   const router = useRouter();
-  const { user, login, loading } = useAuth();
+  const { user, login, loginWithEmail, loginWithMicrosoft, loading } = useAuth();
   const [signingIn, setSigningIn] = useState(false);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const onEmail = async () => {
+    setError(null);
+    if (!email.includes('@')) return setError('Please enter a valid email address.');
+    if (password.length < 8) return setError('Password must be at least 8 characters.');
+    setSigningIn(true);
+    try { await loginWithEmail(mode, email, password); }
+    catch (e: any) {
+      setError(e?.status === 404 || e?.status === 405
+        ? "Email sign-in isn't switched on yet. Please use Google for now."
+        : e?.message ?? 'Sign-in failed. Please try again.');
+    } finally { setSigningIn(false); }
+  };
+
+  const onMicrosoft = async () => {
+    setError(null);
+    setSigningIn(true);
+    try { setError(await loginWithMicrosoft()); }
+    finally { setSigningIn(false); }
+  };
 
   useEffect(() => {
     if (user) router.replace('/(tabs)');
@@ -62,6 +86,23 @@ export default function Login() {
               </>
             )}
           </Pressable>
+          <Pressable style={styles.googleBtn} onPress={onMicrosoft} disabled={signingIn || loading} testID="microsoft-login-button">
+            <Ionicons name="logo-microsoft" size={20} color="#00A4EF" />
+            <Text style={styles.googleText}>Continue with Microsoft</Text>
+          </Pressable>
+          <View style={styles.emailBox}>
+            <TextInput style={styles.input} placeholder="Email" placeholderTextColor={theme.color.onSurface3}
+              autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} maxLength={254} testID="email-input" />
+            <TextInput style={styles.input} placeholder="Password (8+ characters)" placeholderTextColor={theme.color.onSurface3}
+              secureTextEntry autoComplete={mode === 'login' ? 'password' : 'password-new'} value={password} onChangeText={setPassword} maxLength={128} testID="password-input" />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <Pressable style={styles.emailBtn} onPress={onEmail} disabled={signingIn || loading} testID="email-login-button">
+              <Text style={styles.emailBtnText}>{mode === 'login' ? 'Sign in with email' : 'Create account'}</Text>
+            </Pressable>
+            <Pressable onPress={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }} hitSlop={8}>
+              <Text style={styles.switchText}>{mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</Text>
+            </Pressable>
+          </View>
           <Text style={styles.legal}>By continuing you agree to our Terms & Privacy Policy.</Text>
           <Pressable onPress={() => router.push('/guest')} testID="guest-peek-button" hitSlop={8}>
             <Text style={styles.guestLink}>Take a quick look first →</Text>
@@ -84,6 +125,12 @@ const styles = StyleSheet.create({
   bottom: { paddingHorizontal: theme.space.xl, paddingBottom: theme.space.lg, gap: theme.space.md },
   googleBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 56, borderRadius: theme.radius.pill, backgroundColor: '#FFFFFF' },
   googleText: { color: '#1F1F1F', fontSize: 16, fontWeight: '700' },
+  emailBox: { gap: 8, backgroundColor: theme.color.surface2, borderRadius: theme.radius.md, padding: theme.space.md, borderWidth: 1, borderColor: theme.color.border },
+  input: { height: 46, borderRadius: 12, paddingHorizontal: 14, color: theme.color.onSurface, backgroundColor: theme.color.surface, borderWidth: 1, borderColor: theme.color.border },
+  emailBtn: { height: 48, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
+  emailBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  switchText: { color: theme.color.onSurface2, fontSize: 12, textAlign: 'center', textDecorationLine: 'underline' },
+  error: { color: '#FCA5A5', fontSize: 12 },
   legal: { color: theme.color.onSurface3, fontSize: 11, textAlign: 'center', lineHeight: 15 },
   guestLink: { color: '#ECFDF5', fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 6 },
 });

@@ -2874,6 +2874,14 @@ async def ack_coach_insight(key: str, user=Depends(get_current_user)):
     return {"acknowledged": True, "key": key}
 
 
+try:
+    from email_auth import build_email_auth_router
+    from microsoft_auth import build_microsoft_auth_router
+except ModuleNotFoundError:  # imported as backend.server (test suite)
+    from backend.email_auth import build_email_auth_router
+    from backend.microsoft_auth import build_microsoft_auth_router
+api_router.include_router(build_email_auth_router(db))
+api_router.include_router(build_microsoft_auth_router(db))
 app.include_router(api_router)
 
 _configured_origins = [

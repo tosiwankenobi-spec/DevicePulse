@@ -16,10 +16,12 @@ interface AuthCtx {
   justLoggedIn: boolean;
   clearJustLoggedIn: () => void;
   login: () => Promise<void>;
+  loginWithEmail: (mode: 'login' | 'register', email: string, password: string) => Promise<void>;
+  loginWithMicrosoft: () => Promise<string | null>;
   logout: () => Promise<void>;
 }
 
-const Ctx = createContext<AuthCtx>({ user: null, loading: true, justLoggedIn: false, clearJustLoggedIn: () => {}, login: async () => {}, logout: async () => {} });
+const Ctx = createContext<AuthCtx>({ user: null, loading: true, justLoggedIn: false, clearJustLoggedIn: () => {}, login: async () => {}, loginWithEmail: async () => {}, loginWithMicrosoft: async () => null, logout: async () => {} });
 export const useAuth = () => useContext(Ctx);
 
 function extractSessionId(url?: string | null): string | null {
@@ -138,5 +140,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (sid) await exchange(sid);
   }, [exchange]);
 
-  return <Ctx.Provider value={{ user, loading, justLoggedIn, clearJustLoggedIn: () => setJustLoggedIn(false), login, logout }}>{children}</Ctx.Provider>;
+  const finish = useCallback(async (res: any) => {
+    await saveToken(res.session_token);
+    setUser(res.user);
+    setJustLoggedIn(true);
+  }, []);
+
+  // Throws ApiError with a readable message on failure.
+  const loginWithEmail = useCallback(async (mode: 'login' | 'register', email: string, password: string) => {
+    await finish(await api.emailAuth(mode, email.trim(), password));
+  }, [finish]);
+
+  // Returns an error message, or null on success / cancel.
+  const loginWithMicrosoft = useCallback(async (): Promise<string | null> => {
+    const back = Linking.createURL('');
+    const start = `https://devicepulse-api.onrender.com/api/auth/microsoft/start?redirect=${encodeURIComponent(back)}`;
+    const result = await WebBrowser.openAuthSessionAsync(start, back);
+    if (result.type !== 'success' || !result.url) return null;
+    const err = result.url.match(/[?&]ms_error=([^&#]+)/);
+    if (err) return decodeURIComponent(err[1].replace(/\+/g, ' '));
+    const code = result.url.match(/[?&]ms_code=([^&#]+)/);
+    if (!code) return 'Microsoft sign-in did not finish. Please try again.';
+    try { await finish(await api.microsoftExchange(decodeURIComponent(code[1]))); return null; }
+    catch (e: any) { return e?.message ?? 'Microsoft sign-in failed.'; }
+  }, [finish]);
+
+  return <Ctx.Provider value={{ user, loading, justLoggedIn, clearJustLoggedIn: () => setJustLoggedIn(false), login, loginWithEmail, loginWithMicrosoft, logout }}>{children}</Ctx.Provider>;
 };

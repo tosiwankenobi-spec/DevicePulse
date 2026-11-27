@@ -74,6 +74,10 @@ export const api = {
   // Auth
   createSession: (sessionId: string) =>
     req<any>('/auth/session', { method: 'POST', body: JSON.stringify({ session_id: sessionId }) }),
+  emailAuth: (mode: 'login' | 'register', email: string, password: string) =>
+    req<any>(`/auth/email/${mode}`, { method: 'POST', body: JSON.stringify({ email, password }) }),
+  microsoftExchange: (code: string) =>
+    req<any>('/auth/microsoft/exchange', { method: 'POST', body: JSON.stringify({ code }) }),
   me: () => req<any>('/auth/me'),
   logout: () => req<any>('/auth/logout', { method: 'POST' }),
   sessions: () => req<any[]>('/auth/sessions'),
