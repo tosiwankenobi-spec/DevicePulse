@@ -21,10 +21,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-try:
-    from email_auth import create_session
-except ModuleNotFoundError:  # imported as backend.microsoft_auth (test suite)
-    from backend.email_auth import create_session
+from email_auth import create_session
 
 AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
 SCOPES = "openid email profile User.Read"
