@@ -21,7 +21,11 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from email_auth import create_session
+
+if __package__:
+    from .email_auth import create_session
+else:
+    from email_auth import create_session
 
 AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
 SCOPES = "openid email profile User.Read"
