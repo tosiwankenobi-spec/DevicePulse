@@ -30,15 +30,24 @@ export const reportShareUrl = (shareCode: string) => `${requireBaseUrl()}/r/${en
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
 
-async function req<T>(path: string, options?: RequestInit): Promise<T> {
+type ReqOptions = RequestInit & { timeoutMs?: number };
+
+const AUTH_PATHS = ['/auth/session', '/auth/email/', '/auth/microsoft/exchange', '/auth/me'];
+const AUTH_TIMEOUT_MS = 75_000;
+const DATA_TIMEOUT_MS = 30_000;
+
+async function reqOnce<T>(path: string, options?: ReqOptions): Promise<T> {
   const baseUrl = requireBaseUrl();
   const token = await getToken();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const timeoutMs = options?.timeoutMs
+    ?? (AUTH_PATHS.some((prefix) => path.startsWith(prefix)) ? AUTH_TIMEOUT_MS : DATA_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const { timeoutMs: _timeoutMs, ...fetchOptions } = options ?? {};
   let res: Response;
   try {
     res = await fetch(`${baseUrl}/api${path}`, {
-      ...options,
+      ...fetchOptions,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
@@ -54,23 +63,48 @@ async function req<T>(path: string, options?: RequestInit): Promise<T> {
   } finally {
     clearTimeout(timeout);
   }
-  if (res.status === 401) {
-    if (onUnauthorized) onUnauthorized();
-    throw new ApiError('Your session expired. Please sign in again.', 401);
-  }
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
+    let detail = res.status === 401
+      ? 'Your session expired. Please sign in again.'
+      : `Request failed (${res.status})`;
     try {
       const body = await res.json();
       if (typeof body?.detail === 'string') detail = body.detail;
     } catch {}
+    const isCredentialAttempt = path.startsWith('/auth/email/')
+      || path === '/auth/session'
+      || path === '/auth/microsoft/exchange';
+    if (res.status === 401 && token && !isCredentialAttempt && onUnauthorized) onUnauthorized();
     throw new ApiError(detail, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
+async function req<T>(path: string, options?: ReqOptions): Promise<T> {
+  try {
+    return await reqOnce<T>(path, options);
+  } catch (error) {
+    const method = (options?.method ?? 'GET').toUpperCase();
+    const retryable = error instanceof ApiError && error.status === undefined;
+    if (method !== 'GET' || !retryable) throw error;
+    return reqOnce<T>(path, options);
+  }
+}
+
+export type AuthProviders = { google: boolean; email: boolean; microsoft: boolean };
+
 export const api = {
+  health: () => req<{ status: string }>('/health', { timeoutMs: AUTH_TIMEOUT_MS }),
+  providers: () => req<AuthProviders>('/auth/providers', { timeoutMs: AUTH_TIMEOUT_MS }),
+  warmup: () => {
+    // Fire-and-forget: wakes the Render service while the user is still
+    // looking at the login screen. Failures are surfaced by the real
+    // sign-in attempt, not here.
+    req('/health', { timeoutMs: AUTH_TIMEOUT_MS }).catch(() => {});
+  },
+  microsoftStartUrl: (redirect: string) =>
+    `${requireBaseUrl()}/api/auth/microsoft/start?redirect=${encodeURIComponent(redirect)}`,
   // Auth
   createSession: (sessionId: string) =>
     req<any>('/auth/session', { method: 'POST', body: JSON.stringify({ session_id: sessionId }) }),

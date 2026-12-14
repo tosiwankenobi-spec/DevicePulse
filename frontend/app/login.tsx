@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { VLogo } from '@/src/components/VLogo';
 import { useAuth } from '@/src/AuthContext';
+import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 
 const PERKS = [
@@ -17,8 +18,10 @@ const PERKS = [
 
 export default function Login() {
   const router = useRouter();
-  const { user, login, loginWithEmail, loginWithMicrosoft, loading } = useAuth();
-  const [signingIn, setSigningIn] = useState(false);
+  const { user, login, loginWithEmail, loginWithMicrosoft, loading, authError, clearAuthError } = useAuth();
+  const [busyMethod, setBusyMethod] = useState<'google' | 'microsoft' | 'email' | null>(null);
+  const signingIn = busyMethod !== null;
+  const [microsoftEnabled, setMicrosoftEnabled] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,20 +31,20 @@ export default function Login() {
     setError(null);
     if (!email.includes('@')) return setError('Please enter a valid email address.');
     if (password.length < 8) return setError('Password must be at least 8 characters.');
-    setSigningIn(true);
+    setBusyMethod('email');
     try { await loginWithEmail(mode, email, password); }
     catch (e: any) {
       setError(e?.status === 404 || e?.status === 405
         ? "Email sign-in isn't switched on yet. Please use Google for now."
         : e?.message ?? 'Sign-in failed. Please try again.');
-    } finally { setSigningIn(false); }
+    } finally { setBusyMethod(null); }
   };
 
   const onMicrosoft = async () => {
     setError(null);
-    setSigningIn(true);
+    setBusyMethod('microsoft');
     try { setError(await loginWithMicrosoft()); }
-    finally { setSigningIn(false); }
+    finally { setBusyMethod(null); }
   };
 
   useEffect(() => {
@@ -49,10 +52,22 @@ export default function Login() {
   }, [router, user]);
 
   const onLogin = async () => {
-    setSigningIn(true);
-    try { await login(); } catch (e) { console.log(e); }
-    finally { setSigningIn(false); }
+    setError(null);
+    clearAuthError();
+    setBusyMethod('google');
+    try { setError(await login()); }
+    catch (e: any) { setError(e?.message ?? 'Google sign-in failed. Please try again.'); }
+    finally { setBusyMethod(null); }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    api.warmup();
+    api.providers()
+      .then((providers) => { if (!cancelled) setMicrosoftEnabled(Boolean(providers.microsoft)); })
+      .catch(() => { if (!cancelled) setMicrosoftEnabled(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   return (
     <View style={styles.container} testID="login-screen">
@@ -77,7 +92,7 @@ export default function Login() {
 
         <View style={styles.bottom}>
           <Pressable style={styles.googleBtn} onPress={onLogin} disabled={signingIn || loading} testID="google-login-button">
-            {signingIn ? (
+            {busyMethod === 'google' ? (
               <ActivityIndicator color={theme.color.onSurface} />
             ) : (
               <>
@@ -86,18 +101,29 @@ export default function Login() {
               </>
             )}
           </Pressable>
-          <Pressable style={styles.googleBtn} onPress={onMicrosoft} disabled={signingIn || loading} testID="microsoft-login-button">
-            <Ionicons name="logo-microsoft" size={20} color="#00A4EF" />
-            <Text style={styles.googleText}>Continue with Microsoft</Text>
-          </Pressable>
+          {microsoftEnabled ? (
+            <Pressable style={styles.googleBtn} onPress={onMicrosoft} disabled={signingIn || loading} testID="microsoft-login-button">
+              {busyMethod === 'microsoft' ? (
+                <ActivityIndicator color={theme.color.onSurface} />
+              ) : (
+                <>
+                  <Ionicons name="logo-microsoft" size={20} color="#00A4EF" />
+                  <Text style={styles.googleText}>Continue with Microsoft</Text>
+                </>
+              )}
+            </Pressable>
+          ) : null}
+          {signingIn ? (
+            <Text style={styles.wakingText}>Signing in… first sign-in can take up to a minute while the service wakes up.</Text>
+          ) : null}
           <View style={styles.emailBox}>
             <TextInput style={styles.input} placeholder="Email" placeholderTextColor={theme.color.onSurface3}
-              autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} maxLength={254} testID="email-input" />
+              autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} maxLength={254} editable={!signingIn} testID="email-input" />
             <TextInput style={styles.input} placeholder="Password (8+ characters)" placeholderTextColor={theme.color.onSurface3}
-              secureTextEntry autoComplete={mode === 'login' ? 'password' : 'password-new'} value={password} onChangeText={setPassword} maxLength={128} testID="password-input" />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+              secureTextEntry autoComplete={mode === 'login' ? 'password' : 'password-new'} value={password} onChangeText={setPassword} maxLength={128} editable={!signingIn} testID="password-input" />
+            {(error ?? authError) ? <Text style={styles.error}>{error ?? authError}</Text> : null}
             <Pressable style={styles.emailBtn} onPress={onEmail} disabled={signingIn || loading} testID="email-login-button">
-              <Text style={styles.emailBtnText}>{mode === 'login' ? 'Sign in with email' : 'Create account'}</Text>
+              {busyMethod === 'email' ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.emailBtnText}>{mode === 'login' ? 'Sign in with email' : 'Create account'}</Text>}
             </Pressable>
             <Pressable onPress={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }} hitSlop={8}>
               <Text style={styles.switchText}>{mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</Text>
@@ -131,6 +157,7 @@ const styles = StyleSheet.create({
   emailBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   switchText: { color: theme.color.onSurface2, fontSize: 12, textAlign: 'center', textDecorationLine: 'underline' },
   error: { color: '#FCA5A5', fontSize: 12 },
+  wakingText: { color: theme.color.onSurface2, fontSize: 12, textAlign: 'center', lineHeight: 16 },
   legal: { color: theme.color.onSurface3, fontSize: 11, textAlign: 'center', lineHeight: 15 },
   guestLink: { color: '#ECFDF5', fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 6 },
 });

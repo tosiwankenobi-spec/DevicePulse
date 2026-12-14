@@ -15,13 +15,15 @@ interface AuthCtx {
   loading: boolean;
   justLoggedIn: boolean;
   clearJustLoggedIn: () => void;
-  login: () => Promise<void>;
+  login: () => Promise<string | null>;
+  authError: string | null;
+  clearAuthError: () => void;
   loginWithEmail: (mode: 'login' | 'register', email: string, password: string) => Promise<void>;
   loginWithMicrosoft: () => Promise<string | null>;
   logout: () => Promise<void>;
 }
 
-const Ctx = createContext<AuthCtx>({ user: null, loading: true, justLoggedIn: false, clearJustLoggedIn: () => {}, login: async () => {}, loginWithEmail: async () => {}, loginWithMicrosoft: async () => null, logout: async () => {} });
+const Ctx = createContext<AuthCtx>({ user: null, loading: true, justLoggedIn: false, clearJustLoggedIn: () => {}, login: async () => null, authError: null, clearAuthError: () => {}, loginWithEmail: async () => {}, loginWithMicrosoft: async () => null, logout: async () => {} });
 export const useAuth = () => useContext(Ctx);
 
 function extractSessionId(url?: string | null): string | null {
@@ -34,6 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User>(null);
   const [loading, setLoading] = useState(true);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const processed = useRef<Set<string>>(new Set());
 
   const exchange = useCallback(async (sessionId: string) => {
@@ -44,8 +47,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await saveToken(res.session_token);
       setUser(res.user);
       setJustLoggedIn(true);
-    } catch (e) {
-      console.log('session exchange failed', e);
+      setAuthError(null);
+    } catch (e: any) {
+      // Allow the same deep link to be retried after a transient failure
+      // (for example, the backend waking from sleep).
+      processed.current.delete(sessionId);
+      const message = e?.message ?? 'Google sign-in failed. Please try again.';
+      setAuthError(message);
+      throw e;
     }
   }, []);
 
@@ -55,8 +64,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const me = await api.me();
       setUser(me);
-    } catch {
-      await clearToken();
+    } catch (e: any) {
+      // Only an explicit 401 means the stored session is dead. A timeout
+      // or network failure (cold-starting backend) must not sign the
+      // user out permanently.
+      if (e?.status === 401) await clearToken();
       setUser(null);
     }
   }, []);
@@ -83,11 +95,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     (async () => {
       setLoading(true);
+      api.warmup();
       try {
         if (Platform.OS === 'web') {
           const sid = extractSessionId(window.location.hash) || extractSessionId(window.location.search);
           if (sid) {
-            await exchange(sid);
+            try { await exchange(sid); } catch { await checkExisting(); }
             // clean session_id from URL after success
             try {
               const url = new URL(window.location.href);
@@ -101,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           const initial = await Linking.getInitialURL();
           const sid = extractSessionId(initial);
-          if (sid) await exchange(sid);
+          if (sid) { try { await exchange(sid); } catch { await checkExisting(); } }
           else await checkExisting();
         }
       } finally {
@@ -115,7 +128,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (Platform.OS === 'web') return;
     const sub = Linking.addEventListener('url', ({ url }) => {
       const sid = extractSessionId(url);
-      if (sid) exchange(sid);
+      if (sid) exchange(sid).catch(() => {});
     });
     return () => sub.remove();
   }, [exchange]);
@@ -128,16 +141,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (Platform.OS === 'web') {
       window.location.href = authUrl;
-      return;
+      return null;
     }
+    api.warmup();
     const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
-    let sid: string | null = null;
-    if (result.type === 'success' && result.url) sid = extractSessionId(result.url);
-    if (!sid) {
-      const initial = await Linking.getInitialURL();
-      sid = extractSessionId(initial);
+    if (result.type !== 'success' || !result.url) return null; // user cancelled
+    const sid = extractSessionId(result.url);
+    if (!sid) return 'Google sign-in did not finish. Please try again.';
+    try {
+      await exchange(sid);
+      return null;
+    } catch (e: any) {
+      return e?.message ?? 'Google sign-in failed. Please try again.';
     }
-    if (sid) await exchange(sid);
   }, [exchange]);
 
   const finish = useCallback(async (res: any) => {
@@ -154,7 +170,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Returns an error message, or null on success / cancel.
   const loginWithMicrosoft = useCallback(async (): Promise<string | null> => {
     const back = Linking.createURL('');
-    const start = `https://devicepulse-api.onrender.com/api/auth/microsoft/start?redirect=${encodeURIComponent(back)}`;
+    api.warmup();
+    const start = api.microsoftStartUrl(back);
     const result = await WebBrowser.openAuthSessionAsync(start, back);
     if (result.type !== 'success' || !result.url) return null;
     const err = result.url.match(/[?&]ms_error=([^&#]+)/);
@@ -165,5 +182,5 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     catch (e: any) { return e?.message ?? 'Microsoft sign-in failed.'; }
   }, [finish]);
 
-  return <Ctx.Provider value={{ user, loading, justLoggedIn, clearJustLoggedIn: () => setJustLoggedIn(false), login, loginWithEmail, loginWithMicrosoft, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, justLoggedIn, clearJustLoggedIn: () => setJustLoggedIn(false), login, authError, clearAuthError: () => setAuthError(null), loginWithEmail, loginWithMicrosoft, logout }}>{children}</Ctx.Provider>;
 };

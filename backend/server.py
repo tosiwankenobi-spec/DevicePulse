@@ -557,6 +557,38 @@ async def healthz():
         raise HTTPException(status_code=503, detail="Database unavailable")
     return {"status": "ok", "app": "DevicePulse", "version": "1.0.1"}
 
+
+@api_router.get("/health")
+async def health():
+    """Lightweight warmup probe for the app: no auth, no database access.
+
+    The app pings this on the login screen so the Render service wakes
+    from sleep before the user taps sign-in.
+    """
+    return {"status": "ok", "app": "DevicePulse"}
+
+
+def microsoft_configured() -> bool:
+    return all(
+        os.environ.get(name)
+        for name in (
+            "MS_CLIENT_ID",
+            "MS_CLIENT_SECRET",
+            "MS_REDIRECT_URI",
+            "MS_ALLOWED_RETURNS",
+        )
+    )
+
+
+@api_router.get("/auth/providers")
+async def auth_providers():
+    """Which sign-in methods are actually usable right now.
+
+    Lets the app hide Microsoft sign-in until Azure/Render setup is
+    complete, then light it up with no new build.
+    """
+    return {"google": True, "email": True, "microsoft": microsoft_configured()}
+
 # ---------- Auth ----------
 @api_router.post("/auth/session")
 async def create_session(body: SessionRequest):
