@@ -2,7 +2,7 @@
   "expo": {
     "name": "DevicePulse",
     "slug": "devicepulse",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "devicepulse",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ca.verolane.devicepulse",
-      "buildNumber": "6"
+      "buildNumber": "7"
     },
     "android": {
       "adaptiveIcon": {
@@ -20,7 +20,7 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "ca.verolane.devicepulse",
-      "versionCode": 23
+      "versionCode": 24
     },
     "web": {
       "bundler": "metro",

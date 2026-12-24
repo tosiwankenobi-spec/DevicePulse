@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Battery from 'expo-battery';
 import { openApplicationSettings, openBatterySettings, openDeviceStorageManager, openSecuritySettings, tryScanLocalDevice, type LocalDeviceScan } from '@/src/deviceStorage';
 import { theme } from '@/src/theme';
+import { formatBatteryTemperature, useBatteryTemperatureTenths } from '@/src/batteryTemperature';
 
 type Tab = 'storage' | 'battery' | 'memory' | 'security';
 
@@ -105,6 +106,8 @@ function StorageView({ data }: { data: LocalDeviceScan }) {
 }
 
 function BatteryView({ data }: { data: BatterySnapshot | null }) {
+  const temperatureTenths = useBatteryTemperatureTenths();
+  const temperature = formatBatteryTemperature(temperatureTenths);
   if (!data || data.level < 0) {
     return <InfoCard icon="battery-half-outline" title="Battery reading unavailable" body="Open Android Battery settings for current usage details." action="Open Battery Settings" onPress={openBatterySettings} />;
   }
@@ -116,6 +119,11 @@ function BatteryView({ data }: { data: BatterySnapshot | null }) {
         <Text style={styles.cardValue}>{pct}%</Text>
         <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: theme.color.warning }]} /></View>
         <Text style={styles.helperText}>{batteryStateLabel(data.state)} • Power saver {data.lowPowerMode ? 'on' : 'off'}</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>Battery temperature</Text>
+        <Text style={styles.cardValue}>{temperature ?? 'Unavailable'}</Text>
+        <Text style={styles.helperText}>{temperature ? 'Live reading from Android, updated as it changes.' : 'Android did not report a battery temperature on this device.'}</Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.cardLabel}>DevicePulse background optimization</Text>

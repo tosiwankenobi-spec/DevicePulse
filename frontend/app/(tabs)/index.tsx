@@ -13,6 +13,7 @@ import { VLogo } from '@/src/components/VLogo';
 import { reportReading, tryScanLocalDevice, type LocalDeviceScan } from '@/src/deviceStorage';
 import { useAuth } from '@/src/AuthContext';
 import { theme } from '@/src/theme';
+import { formatBatteryTemperature, useBatteryTemperatureTenths } from '@/src/batteryTemperature';
 
 function formatMb(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
@@ -30,6 +31,7 @@ export default function Home() {
   const [device, setDevice] = useState<LocalDeviceScan | null>(null);
   const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
   const [powerSaver, setPowerSaver] = useState(false);
+  const batteryTemperature = formatBatteryTemperature(useBatteryTemperatureTenths());
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -143,7 +145,7 @@ export default function Home() {
 
           <View style={styles.statGrid}>
             <StatCard label="Storage" value={`${storagePct}%`} sub={`${formatMb(device.storage_free_mb)} free`} icon="server-outline" color={theme.color.info} onPress={() => router.push('/(tabs)/insights')} />
-            <StatCard label="Battery" value={batteryLevel == null ? '—' : `${batteryLevel}%`} sub={powerSaver ? 'Power saver on' : 'Live reading'} icon="battery-half-outline" color={theme.color.warning} onPress={() => router.push('/(tabs)/insights')} />
+            <StatCard label="Battery" value={batteryLevel == null ? '—' : `${batteryLevel}%`} sub={batteryTemperature ? `${batteryTemperature}${powerSaver ? ' • Power saver on' : ''}` : powerSaver ? 'Power saver on' : 'Live reading'} icon="battery-half-outline" color={theme.color.warning} onPress={() => router.push('/(tabs)/insights')} />
             <StatCard label="App cache" value={formatMb(device.cache_mb)} sub="DevicePulse only" icon="flash-outline" color={theme.color.brand} onPress={onSmartScan} />
             <StatCard label="Security" value="Review" sub="Android settings" icon="shield-checkmark-outline" color={theme.color.brand} onPress={() => router.push('/(tabs)/insights')} />
           </View>
