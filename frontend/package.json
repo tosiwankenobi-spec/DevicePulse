@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "doctor": "expo-doctor",
     "build:web": "expo export --platform web",
-    "check": "npm run typecheck && npm run lint && npm run doctor"
+    "check": "npm run typecheck && npm run lint && npm run doctor",
+    "eas-build-pre-install": "node ./scripts/write-devicepulse-icons.js"
   },
   "dependencies": {
     "@expo/metro-runtime": "6.1.2",
