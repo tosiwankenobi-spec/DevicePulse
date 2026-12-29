@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ActivityIndicator, TextInput } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, TextInput, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -73,6 +73,16 @@ export default function Login() {
     <View style={styles.container} testID="login-screen">
       <LinearGradient colors={theme.gradients.hero2} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+        {/* Scroll instead of squeezing: on tall content (two sign-in pills, the email box,
+            large font sizes or the keyboard open on "Create account") the perks used to
+            shrink to zero height and render underneath the sign-in pills. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          testID="login-scroll"
+        >
         <View style={styles.top}>
           <VLogo size={96} />
           <Text style={styles.brand}>DevicePulse</Text>
@@ -134,6 +144,8 @@ export default function Login() {
             <Text style={styles.guestLink}>Take a quick look first →</Text>
           </Pressable>
         </View>
+        </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -141,10 +153,11 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.color.surface },
+  scrollContent: { flexGrow: 1 },
   top: { alignItems: 'center', marginTop: theme.space.xxxl, gap: 6 },
   brand: { color: theme.color.onSurface, fontSize: 30, fontWeight: '800', letterSpacing: -0.5, marginTop: theme.space.md },
   tagline: { color: theme.color.onSurface2, fontSize: 14, textAlign: 'center' },
-  perks: { flex: 1, justifyContent: 'center', paddingHorizontal: theme.space.xl, gap: theme.space.md },
+  perks: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: theme.space.xl, paddingVertical: theme.space.xl, gap: theme.space.md },
   perkRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: theme.color.surface2, borderRadius: theme.radius.md, padding: theme.space.md, borderWidth: 1, borderColor: theme.color.border },
   perkIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.color.brand3, alignItems: 'center', justifyContent: 'center' },
   perkText: { color: theme.color.onSurface, fontSize: 14, flex: 1, lineHeight: 19 },
