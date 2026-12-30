@@ -26,6 +26,17 @@ EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY')
 ENVIRONMENT = os.environ.get("ENVIRONMENT", "development").lower()
 REVENUECAT_SECRET_API_KEY = os.environ.get("REVENUECAT_SECRET_API_KEY")
 REVENUECAT_ENTITLEMENT_ID = os.environ.get("REVENUECAT_ENTITLEMENT_ID", "pro")
+# Owner accounts get complimentary full Pro (like Chronos-V owner Plus):
+# granted server-side before any RevenueCat check, so billing/webhook state
+# can never strip it. Public Pro pricing is unchanged.
+OWNER_PRO_EMAILS = {
+    e.strip().lower()
+    for e in os.environ.get(
+        "OWNER_PRO_EMAILS", "tosiwankenobi@gmail.com,jeff@verolane.ca"
+    ).split(",")
+    if e.strip()
+}
+OWNER_PRO_EXPIRES_AT = "2099-12-31T23:59:59+00:00"
 EMERGENT_AUTH_URL = os.environ.get(
     "EMERGENT_AUTH_URL",
     "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
@@ -94,6 +105,14 @@ async def get_current_user(authorization: Optional[str] = Header(default=None)):
 
 async def verified_pro(user: dict) -> dict:
     """Always read canonical billing state; never authorize from a stored Boolean."""
+    if (user.get("email") or "").strip().lower() in OWNER_PRO_EMAILS:
+        state = {"is_pro": True, "expires_at": OWNER_PRO_EXPIRES_AT,
+                 "product_id": "owner", "verified_at": datetime.now(timezone.utc).isoformat()}
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {
+            "is_pro": True, "pro_expires_at": OWNER_PRO_EXPIRES_AT,
+            "pro_verified_at": state["verified_at"],
+        }})
+        return state
     if not REVENUECAT_SECRET_API_KEY:
         raise HTTPException(503, "Subscription verification is not configured")
     try:
