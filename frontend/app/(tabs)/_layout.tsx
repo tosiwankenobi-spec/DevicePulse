@@ -5,9 +5,13 @@ import { View, StyleSheet, Platform, ActivityIndicator } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { theme } from '@/src/theme';
 import { useAuth } from '@/src/AuthContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 
 export default function TabsLayout() {
   const { user, loading } = useAuth();
+  const insets = useSafeAreaInsets();
+  const tabBarBottomPad = Math.max(insets.bottom, 12);
 
   if (loading) {
     return (
@@ -29,9 +33,9 @@ export default function TabsLayout() {
           backgroundColor: Platform.OS === 'android' ? 'rgba(5, 15, 20, 0.96)' : 'transparent',
           borderTopColor: theme.color.border,
           borderTopWidth: 0.5,
-          height: 78,
+          height: 58 + tabBarBottomPad,
           paddingTop: 8,
-          paddingBottom: 20,
+          paddingBottom: tabBarBottomPad,
           elevation: 0,
         },
         tabBarBackground: () => (
