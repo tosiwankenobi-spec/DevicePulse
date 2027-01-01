@@ -41,9 +41,9 @@ export default function Settings() {
   const onTestPush = async () => {
     try {
       const res = await api.testPush();
-      setPushMsg(res?.sent ? 'Test notification sent!' : 'Push delivers on a real device after publishing a build.');
+      setPushMsg(res?.sent ? 'Test notification sent!' : (res?.reason || 'Test notification could not be sent. Check notification permission and try again.'));
     } catch {
-      setPushMsg('Push delivers on a real device after publishing a build.');
+      setPushMsg('Could not reach the DevicePulse server. Check your connection and try again.');
     }
     setTimeout(() => setPushMsg(''), 4000);
   };
@@ -124,16 +124,16 @@ export default function Settings() {
 
           <Text style={styles.section}>Support</Text>
           <View style={styles.card}>
-            <NavRow icon="help-circle-outline" label="Help center" onPress={() => Linking.openURL('https://verolane.ca/pages/contact')} testID="settings-help" />
+            <NavRow icon="help-circle-outline" label="Help center" onPress={() => Linking.openURL('https://verolane.ca/contact')} testID="settings-help" />
             <Divider />
-            <NavRow icon="mail-outline" label="Contact support" onPress={() => Linking.openURL('https://verolane.ca/pages/contact')} testID="settings-contact" />
+            <NavRow icon="mail-outline" label="Contact support" onPress={() => Linking.openURL('https://verolane.ca/contact')} testID="settings-contact" />
           </View>
 
           <Text style={styles.section}>About</Text>
           <View style={styles.card}>
-            <NavRow icon="document-text-outline" label="Privacy policy" onPress={() => Linking.openURL('https://verolane.ca/pages/devicepulse-privacy-policy')} testID="settings-privacy" />
+            <NavRow icon="document-text-outline" label="Privacy policy" onPress={() => Linking.openURL('https://verolane.ca/devicepulse-privacy')} testID="settings-privacy" />
             <Divider />
-            <NavRow icon="shield-checkmark-outline" label="Terms of service" onPress={() => Linking.openURL('https://verolane.ca/policies/terms-of-service')} testID="settings-terms" />
+            <NavRow icon="shield-checkmark-outline" label="Terms of service" onPress={() => Linking.openURL('https://verolane.ca/terms')} testID="settings-terms" />
           </View>
 
           <Text style={styles.section}>Account</Text>
@@ -150,7 +150,7 @@ export default function Settings() {
 
           <View style={styles.footer}>
             <VLogo size={40} />
-            <Text style={styles.footerBrand}>DevicePulse v1.0.3</Text>
+            <Text style={styles.footerBrand}>DevicePulse v1.0.8</Text>
             <Text style={styles.footerCorp}>© Verolane Digital Solutions</Text>
           </View>
         </ScrollView>
