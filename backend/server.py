@@ -741,7 +741,7 @@ async def push_test(user=Depends(get_current_user)):
         return {"sent": True}
     except Exception as e:
         logging.warning(f"Test push failed (non-blocking): {e}")
-        return {"sent": False, "reason": "Push delivers only on a real device after publishing a build."}
+        return {"sent": False, "reason": "Test notification could not be sent from the server. Make sure notifications are allowed for DevicePulse, then try again."}
 
 @api_router.post("/push/cleanup-reminder")
 async def push_cleanup_reminder(user=Depends(get_current_user)):
