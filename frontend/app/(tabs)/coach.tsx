@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api } from '@/src/api';
@@ -33,6 +33,10 @@ export default function Coach() {
   const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState<any>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const insets = useSafeAreaInsets();
+  // Tab bar is position:absolute (58 + bottom pad in (tabs)/_layout.tsx);
+  // without this offset it covers the Coach input bar entirely.
+  const tabBarHeight = 58 + Math.max(insets.bottom, 12);
 
   const load = useCallback(async () => {
     try {
@@ -58,8 +62,8 @@ export default function Coach() {
     return () => clearTimeout(t);
   }, [messages.length, sending]);
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (override?: string) => {
+    const text = (override ?? input).trim();
     if (!text || sending) return;
     if (!chatUnlocked) { router.push('/paywall'); return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -95,7 +99,7 @@ export default function Coach() {
   return (
     <View style={styles.container}>
       <LinearGradient colors={theme.gradients.hero} style={StyleSheet.absoluteFill} />
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
+      <SafeAreaView style={{ flex: 1, paddingBottom: tabBarHeight }} edges={['top']}>
         <View style={styles.header}>
           <View style={styles.headerIcon}>
             <Ionicons name="sparkles" size={20} color={theme.color.brand} />
@@ -140,7 +144,7 @@ export default function Coach() {
                           key={q}
                           style={styles.chip}
                           testID={`coach-chip-${q}`}
-                          onPress={() => { if (!chatUnlocked) { router.push('/paywall'); return; } setInput(q); }}
+                          onPress={() => { if (!chatUnlocked) { router.push('/paywall'); return; } void send(q); }}
                       >
                         <Text style={styles.chipText}>{q}</Text>
                       </Pressable>
@@ -195,7 +199,7 @@ export default function Coach() {
               placeholder={chatUnlocked ? 'Ask your coach…' : 'Upgrade to Pro to chat'}
               placeholderTextColor={theme.color.onSurface3}
               editable={chatUnlocked && !sending}
-              onSubmitEditing={send}
+              onSubmitEditing={() => void send()}
               returnKeyType="send"
               multiline
               maxLength={1000}
@@ -203,7 +207,7 @@ export default function Coach() {
             />
             <Pressable
               style={[styles.sendBtn, (!input.trim() || sending) && styles.sendBtnDisabled]}
-              onPress={send}
+              onPress={() => void send()}
               disabled={!input.trim() || sending}
               testID="coach-send"
             >
