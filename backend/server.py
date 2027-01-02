@@ -2730,6 +2730,41 @@ async def coach_clear(user=Depends(get_current_user)):
     return {"cleared": True}
 
 
+def _fallback_coach_reply(message: str, req: CoachChatRequest) -> str:
+    """Deterministic adviser reply when the optional LLM provider is offline.
+
+    The coach must never hard-fail just because EMERGENT_LLM_KEY is unset or
+    the provider errors: recommendations and the daily card already fall
+    back, and chat now does the same with guidance tied to the question and
+    the live stats the app actually sent (nothing invented)."""
+    text = message.lower()
+    stats = []
+    if req.storage_used_pct is not None:
+        stats.append(f"storage is {req.storage_used_pct:.0f}% used")
+    if req.health_score is not None:
+        stats.append(f"health score {req.health_score}/100")
+    context = f" Right now your {' and '.join(stats)}." if stats else ""
+    if any(w in text for w in ("battery", "charge", "drain")):
+        return ("For battery: check Android Settings > Battery for the top drainers, restrict background "
+                "activity for apps you rarely open, and lower screen brightness/timeout." + context +
+                " Run a Smart Scan in DevicePulse, then review Battery insights for the biggest safe win.")
+    if any(w in text for w in ("slow", "lag", "speed", "freez", "stutter")):
+        return ("Slowness is usually storage pressure, cache bloat, or too many background apps." + context +
+                " Start with a Smart Scan, clear the largest safe junk/cache category, then restart the phone. "
+                "If storage is above 85% used, free space first — Android slows down when it runs out of room.")
+    if any(w in text for w in ("space", "storage", "full", "delete", "clean", "duplicate", "photo")):
+        return ("To free space safely: run a Smart Scan, review duplicate photos and large files first, "
+                "then clear junk/cache. DevicePulse only clears its own cache — personal files stay yours to "
+                "review in Android before deleting." + context)
+    if any(w in text for w in ("security", "privacy", "permission", "scam", "virus", "safe")):
+        return ("For safety: review app permissions in Android Settings (especially accessibility, SMS, and "
+                "install-unknown-apps), remove apps you don't recognize, and keep Android and Play Protect "
+                "updated." + context + " DevicePulse security signals can flag the riskiest items to check first.")
+    return ("Here's the best next step: run a Smart Scan, then act on the largest safe cleanup category it "
+            "finds — duplicates, large files, or junk/cache." + context +
+            " Ask me about battery, storage, speed, or security and I'll narrow it down.")
+
+
 @api_router.post("/coach/chat", response_model=CoachMessage)
 async def coach_chat(req: CoachChatRequest, request: Request, user=Depends(get_current_user)):
     await require_pro(user)
@@ -2742,8 +2777,6 @@ async def coach_chat(req: CoachChatRequest, request: Request, user=Depends(get_c
         raise HTTPException(422, "Message cannot be empty")
     message = message[:1000]
 
-    if not EMERGENT_LLM_KEY:
-        raise HTTPException(503, "Personalized Coach is unavailable. Please try again later.")
     user_id = user["user_id"]
     now = datetime.now(timezone.utc).isoformat()
 
@@ -2777,7 +2810,7 @@ async def coach_chat(req: CoachChatRequest, request: Request, user=Depends(get_c
     )
 
     if not EMERGENT_LLM_KEY:
-        reply = "Start with a Smart Scan, then review the largest safe cleanup category first. I can still track your cleanup history while personalized AI coaching is temporarily unavailable."
+        reply = _fallback_coach_reply(message, req)
     else:
         try:
             from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -2789,9 +2822,11 @@ async def coach_chat(req: CoachChatRequest, request: Request, user=Depends(get_c
             ).with_model("anthropic", "claude-sonnet-5")
             response = await chat.send_message(UserMessage(text=message))
             reply = (response if isinstance(response, str) else str(response)).strip()
+            if not reply:
+                reply = _fallback_coach_reply(message, req)
         except Exception:
             logging.exception("Coach chat failed")
-            reply = "I'm having trouble thinking right now. Try a Smart Scan in the meantime, and ask me again in a moment."
+            reply = _fallback_coach_reply(message, req)
 
     reply = reply[:1500]
     reply_at = datetime.now(timezone.utc).isoformat()
